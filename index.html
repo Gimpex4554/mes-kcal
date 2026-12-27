@@ -1,0 +1,238 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mes kcal</title><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="theme-color" content="#16a34a">
+<style>body{font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:16px;background:#f4f4f5;color:#18181b}
+.card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px}
+input,button{font-size:16px;padding:12px;border-radius:10px;border:1px solid #d4d4d8;box-sizing:border-box}
+select{width:100%;font-size:16px;padding:12px;margin:8px 0}#find{width:100%;margin-bottom:8px}.scanrow{display:flex;gap:8px;margin:8px 0}.scanrow input{margin:0;min-width:0}.scanrow button{white-space:nowrap}.scanbox{margin:8px 0}.scanbox video{width:100%;max-height:260px;object-fit:cover;border-radius:12px;background:#111}#source{font-size:13px;color:#52525b;margin:6px 0}input{width:100%;margin-bottom:8px}button{background:#16a34a;color:#fff;border:0}
+#add,#toRec,#recSave{width:100%;margin-top:8px}#recs li{flex-wrap:wrap;gap:6px}#recs li span{flex-basis:100%}#recs input{width:110px;margin:0}progress{width:100%;height:16px}b.big{font-size:40px}
+li{display:flex;justify-content:space-between;align-items:center;margin:8px 0}ul{list-style:none;padding:0}li button{background:#dc2626;padding:6px 12px;margin-left:8px}li span{flex:1}nav{display:flex;gap:8px;margin-bottom:12px}nav button{flex:1;background:#a1a1aa}nav button.on{background:#16a34a}#recs small{flex-basis:100%}[hidden]{display:none!important}</style></head><body>
+<nav><button type="button" id="tabDay">Ma journée</button><button type="button" id="tabRec">Mes recettes</button></nav>
+<div class="card"><input type="date" id="day"><b class="big" id="total">0</b> kcal<progress id="bar"></progress><div id="left"></div><div id="macros"></div></div>
+<form class="card" id="form"><input id="name" placeholder="Produit, magasin ou code-barres" autocomplete="off" required>
+<div class="scanrow"><input id="ean" type="text" inputmode="numeric" autocomplete="off" placeholder="Code-barres EAN (8 à 14 chiffres)" aria-label="Code-barres EAN"><button type="button" id="eanLookup">Rechercher EAN</button></div><button type="button" id="scanStart">Scanner avec la caméra</button><div id="scanBox" class="scanbox" hidden><video id="scanVideo" playsinline muted></video><button type="button" id="scanStop">Arrêter le scan</button></div><div id="source"></div><button type="button" id="find">Chercher le produit</button><div id="msg"></div><select id="res" hidden></select>
+<p>Valeurs pour 100 g</p>
+<input id="kcal" type="number" min="0" step="any" placeholder="kcal" required>
+<input id="p" type="number" min="0" step="any" placeholder="Protéines (g)">
+<input id="g" type="number" min="0" step="any" placeholder="Glucides (g)">
+<input id="s" type="number" min="0" step="any" placeholder="dont sucres (g)">
+<input id="l" type="number" min="0" step="any" placeholder="Lipides (g)">
+<input id="sa" type="number" min="0" step="any" placeholder="dont saturés (g)">
+<input id="f" type="number" min="0" step="any" placeholder="Fibres (g)">
+<input id="se" type="number" min="0" step="any" placeholder="Sel (g)">
+<p>Quantité mangée</p><select id="mode"><option value="g">En grammes</option><option value="u">En unités (1 œuf, 1 tranche…)</option></select><input id="uw" type="number" min="0.1" step="any" placeholder="Poids d'une unité (g)" hidden><input id="qty" type="number" min="0.1" step="any" placeholder="Grammes" required><div id="prev"></div>
+<button id="add">Ajouter à ma journée</button><button type="button" id="toRec">Ajouter à la recette en cours</button><div id="recMsg"></div></form>
+<div class="card"><h3>Créer une recette</h3><p>Cherche un produit ci-dessus, indique son grammage, puis « Ajouter à la recette en cours ».</p>
+<ul id="ing"></ul><div id="recSum"></div><input id="recName" placeholder="Nom de la recette">
+<input id="recW" type="number" min="1" step="any" placeholder="Poids final après cuisson (g), facultatif"><button type="button" id="recSave">Enregistrer la recette</button><div id="recErr"></div></div>
+<div class="card" id="recCard" hidden><h3>Mes recettes</h3><p id="noRec">Aucune recette enregistrée.</p><ul id="recs"></ul></div>
+<div class="card"><ul id="list"></ul></div>
+<div class="card">Objectif quotidien (kcal)<input id="goal" type="number" min="1" inputmode="numeric"></div>
+<div class="card"><h3>Sauvegarde</h3><p>Garde une copie de tes jours et recettes.</p><button type="button" id="exp">Sauvegarder mes données</button><p>Restaurer une sauvegarde :</p><input type="file" id="imp" accept=".json,application/json"><div id="bkMsg"></div></div>
+<script>
+const $=i=>document.getElementById(i);
+let data=JSON.parse(localStorage.getItem('kcal')||'{"goal":2000,"days":{}}');
+const t=new Date();$('day').value=new Date(t-t.getTimezoneOffset()*60000).toISOString().slice(0,10);
+const save=()=>localStorage.setItem('kcal',JSON.stringify(data));
+function render(){
+ const items=data.days[$('day').value]||[],sum=items.reduce((a,x)=>a+x.k,0),r=data.goal-sum;
+ $('total').textContent=fmt(sum);$('macros').textContent=text(L.map((_,i)=>items.reduce((a,x)=>a+((x.v&&x.v[i])||0),0)));$('bar').max=data.goal;$('bar').value=sum;$('goal').value=data.goal;
+ $('left').textContent=r>=0?'Il reste '+fmt(r)+' kcal':'Dépassé de '+fmt(-r)+' kcal';
+ $('list').replaceChildren(...items.map((x,i)=>{const li=document.createElement('li'),s=document.createElement('span'),b=document.createElement('button');
+  s.textContent=x.n;b.textContent='✕';b.onclick=()=>{items.splice(i,1);save();render()};li.append(s,fmt(x.k)+' kcal',b);return li}));
+}
+const K=['kcal','p','g','s','l','sa','f','se'],API=['energy-kcal','proteins','carbohydrates','sugars','fat','saturated-fat','fiber','salt'],L=['kcal','Protéines','Glucides','Sucres','Lipides','Saturés','Fibres','Sel'];
+const fmt=v=>Math.round(v*10)/10;
+const grams=()=>(+$('qty').value||0)*($('mode').value==='u'?+$('uw').value||0:1);
+const label=()=>$('mode').value==='u'?$('qty').value+' unité(s), '+fmt(grams())+' g':$('qty').value+' g';
+function setMode(m){$('mode').value=m;const u=m==='u';$('uw').hidden=!u;$('uw').required=u;$('qty').placeholder=u?'Nombre (ex : 2)':'Grammes'}
+$('mode').onchange=()=>{setMode($('mode').value);$('qty').value='';$('form').oninput()};
+const calc=()=>{const q=grams();return K.map(k=>$(k).value===''?null:$(k).value*q/100)};
+const text=a=>a.map((v,i)=>i?L[i]+' '+(v===null?'?':fmt(v)+' g'):'').filter(Boolean).join(' · ');
+$('form').oninput=()=>{const a=calc();const one=$('mode').value==='u'&&+$('uw').value?'1 unité = '+fmt((+$('kcal').value||0)*$('uw').value/100)+' kcal. ':'';$('prev').textContent=one+($('qty').value?'Total : '+fmt(a[0]||0)+' kcal · '+text(a):'')};
+let found=[],timer,seq=0;
+// Scan caméra (BarcodeDetector) et saisie manuelle EAN avec Open Food Facts.
+let scanStream=null, scanActive=false;
+function stopScanner(){scanActive=false;if(scanStream){scanStream.getTracks().forEach(t=>t.stop());scanStream=null} $('scanVideo').srcObject=null;$('scanBox').hidden=true;$('scanStart').textContent='Scanner avec la caméra'}
+async function lookupEan(value){
+ const code=String(value||'').replace(/\s+/g,'');$('ean').value=code;
+ if(!/^\d{8,14}$/.test(code)){$('msg').textContent='Saisis un code EAN valide (8 à 14 chiffres).';return}
+ const id=++seq;stopScanner();$('msg').textContent='Recherche du code-barres dans Open Food Facts…';$('source').textContent='';$('res').hidden=true;
+ try{
+  const response=await fetch('https://world.openfoodfacts.org/api/v2/product/'+encodeURIComponent(code)+'.json');
+  if(!response.ok)throw new Error('HTTP '+response.status);
+  const result=await response.json();if(id!==seq)return;
+  const product=result.product;
+  if(result.status!==1||!product){$('msg').textContent='Produit introuvable dans Open Food Facts. Tu peux saisir les valeurs manuellement.';return}
+  const nutrients=product.nutriments||{},name=product.product_name_fr||product.product_name||product.abbreviated_product_name||('Produit '+code);
+  $('name').value=name;K.forEach((key,i)=>{let value=nutrients[API[i]+'_100g'];if(i===0&&(value===undefined||value===null)&&nutrients['energy_100g']!=null)value=+nutrients['energy_100g']/4.184;$(key).value=value===undefined||value===null?'':value});
+  $('uw').value='';setMode('g');$('qty').value='';$('form').oninput();
+  $('source').textContent='Source : Open Food Facts · EAN '+code+((product.brands)?' · '+product.brands:'');$('msg').textContent='Produit trouvé — vérifie les valeurs nutritionnelles avant validation.';
+ }catch(error){if(id===seq)$('msg').textContent='Open Food Facts est momentanément inaccessible. Tu peux saisir les valeurs manuellement.'}
+}
+$('eanLookup').onclick=()=>lookupEan($('ean').value);
+$('ean').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();lookupEan($('ean').value)}});
+$('scanStop').onclick=stopScanner;
+$('scanStart').onclick=async()=>{
+ if(!('BarcodeDetector' in window)){ $('msg').textContent='La détection de code-barres n’est pas disponible sur ce navigateur. Saisis le code EAN manuellement.';$('ean').focus();return }
+ if(!navigator.mediaDevices?.getUserMedia){$('msg').textContent='Accès caméra indisponible. Saisis le code EAN manuellement.';return}
+ try{
+  const detector=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e']});
+  scanStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+  $('scanVideo').srcObject=scanStream;$('scanBox').hidden=false;$('scanStart').textContent='Caméra active';scanActive=true;await $('scanVideo').play();
+  const detect=async()=>{if(!scanActive)return;try{const codes=await detector.detect($('scanVideo'));if(codes.length&&codes[0].rawValue){lookupEan(codes[0].rawValue);return}}catch(error){stopScanner();$('msg').textContent='Échec de détection. Saisis le code EAN manuellement.';return}if(scanActive)requestAnimationFrame(detect)};requestAnimationFrame(detect);
+ }catch(error){stopScanner();$('msg').textContent='Caméra inaccessible ou autorisation refusée. Saisis le code EAN manuellement.'}
+};
+
+// nom|kcal|prot|gluc|sucres|lip|sat|fibres|sel (pour 100 g, valeurs moyennes)
+// Source : table Ciqual 2025 (kcal, protéines, glucides, lipides, fibres); champs sucres, saturés et sel conservés tels que précédemment.
+const BASE=`Banane|87.6|1.06|19.7|16|0.0|0.1|2.7|0
+Pomme|51.3|0.26|11.9|10|0.24|0|2.39|0
+Orange|42.0|0.75|8.03|9|0.0|0|2.7|0
+Fraise|35.1|0.63|6.03|5|0.0|0|3.8|0
+Tomate|19.2|0.6|3.69|2.5|0.0|0|1.02|0
+Carotte crue|30.2|0.78|5.16|5|0.0|0|2.9|0.1
+Courgette cuite|15.5|0.93|1.4|2|0.36|0.1|1.5|0
+Brocoli cuit|21.8|2.19|1.03|1.5|0.5|0.1|3.0|0
+Pomme de terre cuite|81.0|1.8|16.8|1|0.34|0|1.8|0
+Riz blanc cuit|155.0|3.31|33.2|0.1|0.7|0.1|1.4|0
+Pâtes cuites|167.0|6.69|31.4|0.6|1.1|0.2|2.2|0
+Pain baguette|287.0|9.06|58.3|3|1.4|0.3|2.7|1.4
+Flocons d'avoine|369.0|11.4|57.7|1|7.82|1.3|11.2|0
+Blanc de poulet cuit|141.0|30.1|0.0|0|2.0|0.6|0.0|0.2
+Steak haché 5% cuit|155.0|25.5|0.0|0|5.85|2.2|0.0|0.2
+Saumon cuit|199.0|23.0|0.9|0|11.5|3|0.0|0.1
+Thon au naturel|143.0|26.8|0.0|0|3.94|0.2|0.0|0.9
+Oeuf|134.0|13.5|0.52|0.7|8.62|2.8|0.0|0.3
+Lait demi-écrémé|47.5|3.38|4.97|4.8|1.55|1|0.0|0.1
+Emmental|373.0|27.3|0.0|0|28.8|19|0.0|0.7
+Huile d'olive|899.0|0.25|0.0|0|99.9|15|0.0|0
+Beurre|753.0|0.63|0.71|0.7|83.0|55|0.0|0
+Lentilles cuites|125.0|10.1|16.2|0.5|0.57|0.1|8.45|0
+Amandes|615.0|22.6|9.51|4|51.3|4|12.5|0
+Jambon blanc|113.0|21.0|0.76|0.8|2.83|1.2|0.0|1.8
+Tranche de jambon blanc|113.0|21.0|0.76|0.8|2.83|1.2|0.0|1.8
+Blanc de poulet (charcuterie)|105.0|20.7|1.39|1|1.79|0.6|0.53|1.9
+Tranche de blanc de poulet (charcuterie)|105.0|20.7|1.39|1|1.79|0.6|0.53|1.9
+Dinde, escalope cuite|139.0|30.1|0.0|0|2.08|0.6|0.0|0.2
+Yaourt nature|50.1|3.75|4.26|5|1.68|1.6|0.0|0.1
+Fromage blanc 0%|48.4|7.19|4.22|4|0.0|0.1|0.04|0.1
+Skyr nature|60|10|4|4|0.2|0.1|0|0.1
+Petit-suisse|56.5|9.7|4.2|4|0.1|7|0.0|0.1
+Mozzarella|227.0|16.1|0.7|1|17.7|12|0.0|0.6
+Pain de mie|279.0|7.74|50.4|6|4.37|0.6|2.83|1.1
+Tranche de pain de mie|279.0|7.74|50.4|6|4.37|0.6|2.83|1.1
+Biscotte|394.0|11.0|73.2|7|5.43|1|4.32|1.3
+Tortilla de blé|320.0|8.79|53.0|3|7.48|3|2.89|1.3
+Semoule cuite|164.0|6.38|31.0|0.5|0.9|0.1|2.8|0
+Quinoa cuit|149.0|5.0|27.9|0.9|1.1|0.2|3.8|0
+Patate douce cuite|79.1|1.69|16.3|6|0.15|0|2.9|0.1
+Haricots verts cuits|27.0|1.75|3.39|2|0.0|0|3.2|0
+Salade verte|13.5|1.01|1.5|1|0.1|0|1.3|0
+Concombre|16.8|0.65|2.87|1.8|0.11|0|0.5|0
+Avocat|203.0|1.56|0.0|0.7|20.6|3|3.6|0
+Kiwi|60.9|0.88|11.0|9|0.6|0.1|2.4|0
+Clémentine|45.5|0.81|9.17|9|0.0|0|1.7|0
+Sucre (morceau)|399.0|0.0|99.7|100|0.0|0|0.0|0
+Miel|331.0|0.65|82.1|78|0.0|0|0.0|0
+Carré de chocolat noir|521.0|5.98|53.0|28|29.6|25|8.31|0`.split('\n').map(l=>{const [n,...v]=l.split('|'),o={};v.forEach((x,i)=>o[API[i]+'_100g']=+x);return{product_name:n,brands:'Ciqual 2025',nutriments:o}});
+const norm=s=>s.toLowerCase().replace(/œ/g,'oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+const match=(name,q)=>norm(q).split(/\s+/).every(w=>norm(name).includes(w));
+let mine=JSON.parse(localStorage.getItem('mine')||'[]');
+const UNITS={'Oeuf':55,'Banane':120,'Pomme':150,'Orange':150,'Tomate':100,'Carotte crue':80,'Kiwi':75,'Clémentine':70,'Tranche de jambon blanc':40,'Tranche de blanc de poulet (charcuterie)':40,'Tranche de pain de mie':28,'Biscotte':9,'Yaourt nature':125,'Petit-suisse':60,'Carré de chocolat noir':5,'Sucre (morceau)':5,'Tortilla de blé':62,'Steak haché 5% cuit':100};
+const unitOf=x=>x.unit||UNITS[x.product_name]||+x.serving_quantity||'';
+function pick(){const x=found[$('res').value];$('source').textContent='';$('ean').value='';$('name').value=x.product_name;K.forEach((k,i)=>$(k).value=x.nutriments[API[i]+'_100g']??'');const u=unitOf(x);$('uw').value=u||'';setMode(x.unit||UNITS[x.product_name]?'u':'g');$('qty').value='';$('form').oninput()}
+$('res').onchange=pick;
+function show(list){const sel=found[$('res').value];found=list;
+ $('res').replaceChildren(new Option('— Choisis un produit —',''),...list.map((x,i)=>new Option(x.product_name+(x.brands?' – '+x.brands:'')+' ('+Math.round(x.nutriments['energy-kcal_100g'])+' kcal)',i)));
+ const j=list.indexOf(sel);if(j>=0)$('res').value=j;$('res').hidden=!list.length}
+async function search(){
+ const q=$('name').value.trim(),id=++seq;if(q.length<2){$('res').hidden=true;$('msg').textContent='';return}
+ const seen=new Set(),local=[...recipes.map(asProduct),...mine,...BASE].filter(x=>match(x.product_name,q)&&!seen.has(norm(x.product_name))&&seen.add(norm(x.product_name)));
+ show(local);$('msg').textContent='Recherche…';
+ try{let list;
+  if(/^\d{8,14}$/.test(q)){const j=await(await fetch('https://world.openfoodfacts.org/api/v2/product/'+q+'.json?fields=product_name,brands,nutriments,serving_quantity')).json();list=j.product?[j.product]:[]}
+  else{const S=['lidl','leclerc','carrefour','auchan','intermarche','aldi','super u','monoprix','casino'],st=S.find(s=>norm(q).split(/\s+/).join(' ').includes(s)),words=st?norm(q).replace(st,'').trim():q;
+  const r=await fetch('https://search.openfoodfacts.org/search?langs=fr&page_size=80&fields=product_name,brands,nutriments,serving_quantity,countries_tags,unique_scans_n&q='+encodeURIComponent((st?words:q).replace(/[^\p{L}\p{N}\s]/gu,' ')+(st?' stores:"'+st+'"':'')));if(!r.ok)throw 0;list=(await r.json()).hits}
+  if(id!==seq)return;
+  const st=['lidl','leclerc','carrefour','auchan','intermarche','aldi','super u','monoprix','casino'].find(s=>norm(q).includes(s));
+  const score=x=>(match(x.product_name+' '+(x.brands||''),st?norm(q).replace(st,'').trim():q)?1e9:0)+((x.countries_tags||[]).includes('en:france')?1e7:0)+(x.unique_scans_n||0);
+  list=list.filter(x=>x.product_name&&x.nutriments&&x.nutriments['energy-kcal_100g']!=null).map(x=>({...x,brands:[].concat(x.brands||[]).join(', ').replace(/xx:/g,'')})).sort((a,b)=>score(b)-score(a)).slice(0,25);
+  show([...local,...list]);$('msg').textContent=found.length?found.length+' résultat(s)':'Aucun résultat, saisis les valeurs à la main.'}
+ catch(e){if(id===seq)$('msg').textContent=local.length?'En ligne indisponible, résultats locaux seulement.':'Recherche indisponible, saisis les valeurs à la main.'}}
+$('name').oninput=()=>{$('source').textContent='';$('ean').value='';$('uw').value='';setMode('g');seq++;clearTimeout(timer);$('res').hidden=true;$('res').value='';K.forEach(k=>$(k).value='');timer=setTimeout(search,600)};
+$('find').onclick=()=>{clearTimeout(timer);search()};
+function remember(){seq++;clearTimeout(timer);const n={};K.forEach((k,i)=>{if($(k).value!=='')n[API[i]+'_100g']=+$(k).value});const name=$('name').value;if(recipes.some(r=>r.name===name))return;const unit=$('mode').value==='u'?+$('uw').value:0;mine=[{product_name:name,brands:'déjà mangé',nutriments:n,unit,serving_quantity:+$('uw').value||0},...mine.filter(x=>x.product_name!==name)].slice(0,200);localStorage.setItem('mine',JSON.stringify(mine))}
+$('form').addEventListener('submit',remember);
+$('form').onsubmit=e=>{e.preventDefault();const a=calc();(data.days[$('day').value]||=[]).push({n:$('name').value+' ('+label()+')',k:a[0],v:a});save();e.target.reset();setMode('g');$('res').hidden=true;$('msg').textContent=$('prev').textContent='';$('source').textContent='';$('ean').value='';render()};
+$('goal').onchange=e=>{data.goal=+e.target.value||2000;save();render()};
+$('day').onchange=render;
+render();
+let recipes=JSON.parse(localStorage.getItem('recipes')||'[]'),draft=JSON.parse(localStorage.getItem('draft')||'{"ing":[],"name":"","w":"","edit":null}');
+const sumV=list=>K.map((_,i)=>list.reduce((a,x)=>a+(x.v[i]||0),0));
+const weight=r=>+r.w||r.ing.reduce((a,x)=>a+x.q,0);
+const per100=r=>sumV(r.ing).map(v=>v*100/weight(r));
+const asProduct=r=>{const n={};per100(r).forEach((v,i)=>n[API[i]+'_100g']=fmt(v));return{product_name:r.name,brands:'ma recette',nutriments:n}};
+const saveRec=()=>{localStorage.setItem('recipes',JSON.stringify(recipes));localStorage.setItem('draft',JSON.stringify(draft))};
+const el=(tag,txt,fn)=>{const e=document.createElement(tag);if(txt)e.textContent=txt;if(fn){e.type='button';e.onclick=fn}return e};
+function renderRec(){
+ $('noRec').hidden=recipes.length>0;$('recName').value=draft.name;$('recW').value=draft.w;
+ $('ing').replaceChildren(...draft.ing.map((x,i)=>{const li=el('li');li.append(el('span',x.n+' ('+fmt(x.q)+' g)'),fmt(x.v[0]||0)+' kcal',el('button','g ✎',()=>{const g=+(prompt('Nouveau poids en grammes',fmt(x.q))||'').replace(',','.');if(!(g>0))return;x.v=x.v.map(v=>v===null?null:v*g/x.q);x.n=x.n;x.q=g;saveRec();renderRec()}),el('button','✕',()=>{draft.ing.splice(i,1);saveRec();renderRec()}));return li}));
+ $('recSum').textContent=draft.ing.length?'Total : '+fmt(sumV(draft.ing)[0])+' kcal · '+fmt(weight(draft))+' g · '+fmt(per100(draft)[0])+' kcal pour 100 g':'';
+ $('recs').replaceChildren(...recipes.map((r,i)=>{const li=el('li'),q=el('input'),out=el('span');q.type='number';q.min=1;q.step='any';q.placeholder='Grammes';
+  const portion=()=>per100(r).map(v=>v*(+q.value||0)/100);
+  q.oninput=()=>{const a=portion();out.textContent=q.value?fmt(a[0])+' kcal · '+text(a):''};
+  const det=el('small',r.ing.map(x=>x.n+' : '+fmt(x.q)+' g').join(' · '));
+  li.append(el('span',r.name+' – '+fmt(per100(r)[0])+' kcal / 100 g (recette : '+fmt(weight(r))+' g)'),det,q,
+   el('button','Ajouter',()=>{if(!(+q.value>0)){q.focus();return}const a=portion();(data.days[$('day').value]||=[]).push({n:r.name+' ('+q.value+' g)',k:a[0],v:a});save();render();q.value='';out.textContent='Ajouté à ta journée ✓'}),
+   el('button','Modifier',()=>{if(draft.ing.length&&!confirm('Remplacer la recette en cours ?'))return;draft={ing:r.ing.map(x=>({...x})),name:r.name,w:r.w,edit:i};saveRec();renderRec();tab(false);$('ing').scrollIntoView()}),
+   el('button','✕',()=>{if(!confirm('Supprimer « '+r.name+' » ?'))return;recipes.splice(i,1);draft.edit=null;saveRec();renderRec()}),out);return li}));
+}
+$('toRec').onclick=()=>{if(!$('form').reportValidity())return;const name=$('name').value;draft.ing.push({n:name,q:grams(),v:calc()});saveRec();remember();
+ $('form').reset();setMode('g');$('res').hidden=true;$('msg').textContent=$('prev').textContent='';$('source').textContent='';$('ean').value='';$('recMsg').textContent=name+' ajouté à la recette ✓';renderRec()};
+$('recName').oninput=e=>{draft.name=e.target.value;saveRec()};
+$('recW').oninput=e=>{draft.w=e.target.value;saveRec();const v=draft.ing.length;if(v)$('recSum').textContent='Total : '+fmt(sumV(draft.ing)[0])+' kcal · '+fmt(weight(draft))+' g · '+fmt(per100(draft)[0])+' kcal pour 100 g'};
+$('recSave').onclick=()=>{const name=draft.name.trim();if(!name||!draft.ing.length){$('recErr').textContent='Ajoute au moins un produit et un nom.';return}
+ const r={name,w:draft.w,ing:draft.ing};if(draft.edit!==null&&recipes[draft.edit])recipes[draft.edit]=r;else recipes.push(r);
+ draft={ing:[],name:'',w:'',edit:null};saveRec();$('recErr').textContent='Recette enregistrée ✓';renderRec()};
+function tab(rec){$('recCard').hidden=!rec;for(const e of document.querySelectorAll('body>.card:not(#recCard),#form'))e.hidden=rec;$('tabRec').className=rec?'on':'';$('tabDay').className=rec?'':'on'}
+$('tabDay').onclick=()=>tab(false);$('tabRec').onclick=()=>tab(true);
+renderRec();tab(false);
+const KEYS=['kcal','mine','recipes','draft'];
+const DEFAULTS={kcal:{goal:2000,days:{}},mine:[],recipes:[],draft:{ing:[],name:'',w:'',edit:null}};
+const isObj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const finite=x=>typeof x==='number'&&Number.isFinite(x);
+const validVector=v=>Array.isArray(v)&&v.length===K.length&&v.every(x=>x===null||(finite(x)&&x>=0));
+function validEntry(x){return isObj(x)&&typeof x.n==='string'&&finite(x.k)&&x.k>=0&&validVector(x.v)}
+function validKcal(x){return isObj(x)&&finite(x.goal)&&x.goal>0&&isObj(x.days)&&Object.entries(x.days).every(([d,a])=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Array.isArray(a)&&a.every(validEntry))}
+function validMine(x){return Array.isArray(x)&&x.every(p=>isObj(p)&&typeof p.product_name==='string'&&isObj(p.nutriments)&&Object.entries(p.nutriments).every(([k,v])=>typeof k==='string'&&finite(v)&&v>=0)&&['unit','serving_quantity'].every(k=>p[k]===undefined||(finite(p[k])&&p[k]>=0)))}
+function validIngredients(a){return Array.isArray(a)&&a.every(x=>isObj(x)&&typeof x.n==='string'&&finite(x.q)&&x.q>0&&validVector(x.v))}
+function validRecipes(x){return Array.isArray(x)&&x.every(r=>isObj(r)&&typeof r.name==='string'&&validIngredients(r.ing)&&(r.w===undefined||r.w===''||(finite(r.w)||typeof r.w==='string'&&r.w.trim()!==''&&Number.isFinite(Number(r.w)))&&Number(r.w)>0))}
+function validDraft(x){return isObj(x)&&typeof x.name==='string'&&(x.w===''||(finite(x.w)&&x.w>0)||(typeof x.w==='string'&&x.w.trim()!==''&&Number.isFinite(Number(x.w))&&Number(x.w)>0))&&validIngredients(x.ing)&&(x.edit===null||(Number.isInteger(x.edit)&&x.edit>=0))}
+const VALIDATORS={kcal:validKcal,mine:validMine,recipes:validRecipes,draft:validDraft};
+function readStored(key){const raw=localStorage.getItem(key);return raw===null?DEFAULTS[key]:JSON.parse(raw)}
+function parseBackupValue(key,value){if(value===undefined||value===null)return DEFAULTS[key];return typeof value==='string'?JSON.parse(value):value}
+function validateBackup(raw){
+ if(!isObj(raw)||raw.app!=='mes-kcal')throw new Error('application');
+ const source=isObj(raw.data)?raw.data:raw, parsed={};
+ for(const key of KEYS){if(!Object.prototype.hasOwnProperty.call(source,key))throw new Error('missing '+key);parsed[key]=parseBackupValue(key,source[key]);if(!VALIDATORS[key](parsed[key]))throw new Error('invalid '+key)}
+ return parsed;
+}
+$('exp').onclick=()=>{try{
+ const snapshot={};for(const key of KEYS){snapshot[key]=readStored(key);if(!VALIDATORS[key](snapshot[key]))throw new Error('Données locales invalides : '+key)}
+ const backup={app:'mes-kcal',version:2,exportedAt:new Date().toISOString(),data:snapshot};
+ const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:'application/json'}));a.href=url;a.download='mes-kcal-sauvegarde-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);$('bkMsg').textContent='Sauvegarde des 4 catégories enregistrée ✓';
+ }catch(err){$('bkMsg').textContent='Export impossible : données locales invalides ou indisponibles.';console.error(err)}};
+$('imp').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{
+ const incoming=validateBackup(JSON.parse(await f.text()));
+ if(confirm('Remplacer les données actuelles (jours, aliments personnels, recettes et brouillon) par cette sauvegarde ?')){
+  const serialized={};for(const key of KEYS)serialized[key]=JSON.stringify(incoming[key]);
+  const previous={};for(const key of KEYS)previous[key]=localStorage.getItem(key);
+  try{for(const key of KEYS)localStorage.setItem(key,serialized[key]);}
+  catch(writeError){for(const key of KEYS){try{localStorage.setItem(key,previous[key]===null?JSON.stringify(DEFAULTS[key]):previous[key])}catch(rollbackError){console.error(rollbackError)}}throw writeError}
+  location.reload();
+ }
+ }catch(x){$('bkMsg').textContent='Sauvegarde refusée : fichier illisible ou structure invalide. Aucune donnée n’a été remplacée.';console.error(x)}e.target.value=''};
+navigator.storage?.persist?.();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
